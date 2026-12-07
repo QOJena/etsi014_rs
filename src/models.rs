@@ -75,13 +75,16 @@ pub struct StatusResponse {
 pub struct KeyRequest {
     /// Number of keys requested. Defaults to 1, and must not exceed
     /// [`StatusResponse::max_key_per_request`].
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub number: Option<u32>,
     /// Size of each key in bits. Must be a multiple of 8, within
     /// [`StatusResponse::min_key_size`]`..=`[`StatusResponse::max_key_size`].
     /// Defaults to [`StatusResponse::key_size`].
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u32>,
     /// Further slave SAEs, besides the one in the URL, that will receive the
     /// same keys (multicast). Limited by [`StatusResponse::max_SAE_ID_count`].
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub additional_slave_SAE_IDs: Option<Vec<String>>,
 }
 
@@ -151,5 +154,55 @@ impl KeyIdRequest {
     /// Construct a new [`KeyIdRequest`] with a list of key IDs.
     pub fn new(key_ids: Vec<KeyId>) -> Self {
         Self { key_IDs: key_ids }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_json(request: &KeyRequest) -> String {
+        serde_json::to_string(request).unwrap()
+    }
+
+    #[test]
+    fn key_request_omits_unset_fields() {
+        // ETSI GS QKD 014, clause 6.2: the fields are optional, so a field that
+        // is not set is left out (not sent as null) and the KME uses its default
+        assert_eq!(to_json(&KeyRequest::default()), "{}");
+        assert_eq!(
+            to_json(&KeyRequest::new(Some(2), Some(256))),
+            r#"{"number":2,"size":256}"#
+        );
+        assert_eq!(
+            to_json(&KeyRequest::new(None, Some(256))),
+            r#"{"size":256}"#
+        );
+    }
+
+    #[test]
+    fn key_request_sends_additional_slave_sae_ids_when_set() {
+        let request = KeyRequest {
+            additional_slave_SAE_IDs: Some(vec!["SAE_C".into()]),
+            ..KeyRequest::new(Some(1), None)
+        };
+        assert_eq!(
+            to_json(&request),
+            r#"{"number":1,"additional_slave_SAE_IDs":["SAE_C"]}"#
+        );
+
+        let request = KeyRequest {
+            additional_slave_SAE_IDs: Some(vec![]),
+            ..KeyRequest::default()
+        };
+        assert_eq!(to_json(&request), r#"{"additional_slave_SAE_IDs":[]}"#);
+    }
+
+    #[test]
+    fn key_request_without_optional_fields_is_deserialized() {
+        let request: KeyRequest = serde_json::from_str("{}").unwrap();
+        assert_eq!(request.number, None);
+        assert_eq!(request.size, None);
+        assert_eq!(request.additional_slave_SAE_IDs, None);
     }
 }
